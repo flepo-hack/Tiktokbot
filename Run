@@ -1,0 +1,10 @@
+pkg update && pkg upgrade
+pkg install python
+pip install requests beautifulsoup4 random time os sys colorama
+
+
+nano jztiktok.py
+
+(paste script)
+
+run python JzTiktok.py
