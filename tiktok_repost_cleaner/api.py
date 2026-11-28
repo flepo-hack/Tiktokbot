@@ -287,10 +287,16 @@ class TikTokClient:
         *,
         count: int = 30,
         limit: int | None = None,
+        on_page: Callable[[int, int], None] | None = None,
     ) -> Iterator[Repost]:
-        """Yield every reposted video on the profile, newest first."""
+        """Yield every reposted video on the profile, newest first.
+
+        ``on_page(page_number, found_so_far)`` is called after every page so a
+        large account does not look frozen.
+        """
         cursor = "0"
         seen: set[str] = set()
+        page = 0
         while True:
             params = dict(_LIST_PARAMS)
             params.update(secUid=sec_uid, count=str(count), cursor=cursor)
@@ -300,6 +306,7 @@ class TikTokClient:
                 raise ApiError(
                     f"repost list failed: {status} {_message(data)}", status=status
                 )
+            page += 1
             items = data.get("itemList") or []
             for item in items:
                 if not isinstance(item, dict):
@@ -310,14 +317,24 @@ class TikTokClient:
                 seen.add(item_id)
                 yield Repost.from_item(item)
                 if limit is not None and len(seen) >= limit:
+                    if on_page is not None:
+                        on_page(page, len(seen))
                     return
+            if on_page is not None:
+                on_page(page, len(seen))
             next_cursor = str(data.get("cursor") or "")
             if not items or not data.get("hasMore") or not next_cursor or next_cursor == cursor:
                 return
             cursor = next_cursor
 
-    def list_reposts(self, sec_uid: str, *, limit: int | None = None) -> list[Repost]:
-        return list(self.iter_reposts(sec_uid, limit=limit))
+    def list_reposts(
+        self,
+        sec_uid: str,
+        *,
+        limit: int | None = None,
+        on_page: Callable[[int, int], None] | None = None,
+    ) -> list[Repost]:
+        return list(self.iter_reposts(sec_uid, limit=limit, on_page=on_page))
 
     # ----------------------------------------------------------------- delete
 

@@ -113,8 +113,10 @@ class RunnerTests(unittest.TestCase):
             )
         kinds = [kind for kind, _ in events]
         self.assertEqual(kinds[0], "scan_start")
+        self.assertIn("scan_page", kinds)
         self.assertIn("deleted", kinds)
         self.assertEqual(kinds[-1], "verified")
+        self.assertIn("verify_page", kinds)
 
 
 if __name__ == "__main__":

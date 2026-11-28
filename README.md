@@ -139,10 +139,32 @@ Safety behaviour:
 
 Exit codes: `0` success, `1` error, `3` session not logged in.
 
+## Test it on your own account, safely
+
+`delete` needs your `sessionid`, so only you can run the deleting half. The
+cheapest honest check is: remove exactly one repost and look at your profile.
+
+```bash
+repost-cleaner whoami --cookies FILE                 # 1. does the session work?
+repost-cleaner list   --cookies FILE --limit 5       # 2. is this really my list?
+repost-cleaner delete --cookies FILE                 # 3. dry run: shows the plan
+repost-cleaner delete --cookies FILE --yes --limit 1 --no-verify
+                                                     # 4. removes ONE repost
+```
+
+Open your profile's **Reposts** tab. If that one item is gone, the tool works on
+your account. Then run it without `--limit` for the rest.
+
+Big accounts: the scan reads every page (TikTok returns ~25-30 per page), so an
+account with thousands of reposts takes minutes to scan and much longer to
+clean. Progress is printed while scanning, `--limit` cuts both, and the journal
+lets you stop (Ctrl+C) and continue later without repeating work. Deletion runs
+at `--delay` seconds per item on purpose.
+
 ## Prove it works
 
 ```bash
-python -m unittest discover -s tests -t .     # 55 tests, no network
+python -m unittest discover -s tests -t .     # 56 tests, no network
 python -m tiktok_repost_cleaner selftest      # 27 end-to-end checks
 ```
 
@@ -165,6 +187,11 @@ confirm that `upvote/delete` answers with a TikTok status code (it answers
 - These are private endpoints of a website, not a supported API. They can change
   without notice; the request shape lives in `tiktok_repost_cleaner/api.py` so a
   change is a small fix.
+- The read path is verified live (this repo was tested against a real account
+  with hundreds of reposts). The delete call is the same request the website
+  makes and is verified to reach TikTok and answer with a status code, but a
+  successful delete can only be verified from an account you own, because it
+  needs that account's session cookie.
 - TikTok's risk control may demand a browser-generated signature (`X-Bogus`) or
   show a captcha. This tool does not forge signatures; if TikTok starts refusing
   the calls, remove the reposts in the app until a new approach is published.

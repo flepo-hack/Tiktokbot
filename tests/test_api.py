@@ -89,6 +89,12 @@ class ListingTests(unittest.TestCase):
         self.assertIn("/video/7000000000000000000", repost.url)
         self.assertIsNotNone(repost.created_at)
 
+    def test_pagination_reports_progress(self):
+        pages: list[tuple[int, int]] = []
+        with FakeTikTok(total=47) as server:
+            client_for(server).list_reposts(FAKE_SEC_UID, on_page=lambda p, s: pages.append((p, s)))
+        self.assertEqual(pages, [(1, 30), (2, 47)])
+
     def test_unknown_sec_uid_raises(self):
         with FakeTikTok(total=1) as server:
             with self.assertRaises(ApiError):

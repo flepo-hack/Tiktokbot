@@ -151,7 +151,11 @@ def cmd_whoami(args: argparse.Namespace) -> int:
 def cmd_list(args: argparse.Namespace) -> int:
     client = _client(args, require_session=args.user is None)
     unique_id, sec_uid = _resolve_sec_uid(client, args.user, quiet=args.json)
-    reposts = client.list_reposts(sec_uid, limit=args.limit)
+    progress = _Progress("reading")
+    try:
+        reposts = client.list_reposts(sec_uid, limit=args.limit, on_page=progress)
+    finally:
+        progress.done()
     if args.json:
         payload = [
             {
@@ -173,15 +177,46 @@ def cmd_list(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+class _Progress:
+    """Page counter: rewrites one line on a TTY, logs every 5th page otherwise."""
+
+    def __init__(self, label: str) -> None:
+        self.label = label
+        self.tty = sys.stderr.isatty()
+
+    def __call__(self, page: int, seen: int) -> None:
+        if not self.tty and page % 5 and page != 1:
+            return
+        line = f"  {self.label}: page {page}, {seen} reposts"
+        if self.tty:
+            sys.stderr.write("\r" + line.ljust(72))
+        else:
+            sys.stderr.write(line + "\n")
+        sys.stderr.flush()
+
+    def done(self) -> None:
+        if self.tty:
+            sys.stderr.write("\n")
+            sys.stderr.flush()
+
+
 def _event_printer(args: argparse.Namespace):
+    scan = _Progress("reading")
+    verify = _Progress("verifying")
+
     def emit(kind: str, **data: object) -> None:
         if kind == "scan_start":
             print("Reading the repost list...")
+        elif kind == "scan_page":
+            scan(int(data["page"]), int(data["seen"]))
         elif kind == "scan_done":
+            scan.done()
             print(f"Found {data.get('count')} reposts.")
             if args.verbose:
                 for repost in data.get("reposts", []):  # type: ignore[union-attr]
                     print(f"  {repost.summary()}")
+        elif kind == "verify_page":
+            verify(int(data["page"]), int(data["seen"]))
         elif kind == "skipped":
             print(f"Skipping {data.get('count')} reposts recorded as already removed.")
         elif kind == "deleted":
@@ -190,6 +225,7 @@ def _event_printer(args: argparse.Namespace):
         elif kind == "delete_failed":
             print(f"[{data['index']}/{data['total']}] FAILED {data['repost'].item_id}: {data['error']}")
         elif kind == "verified":
+            verify.done()
             print(f"Reposts left on the profile: {data['remaining']}")
 
     return emit

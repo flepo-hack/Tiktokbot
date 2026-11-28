@@ -37,7 +37,11 @@ def cleanup(
     rng = random.Random()
 
     on_event("scan_start")
-    reposts: list[Repost] = client.list_reposts(sec_uid, limit=limit)
+    reposts: list[Repost] = client.list_reposts(
+        sec_uid,
+        limit=limit,
+        on_page=lambda page, seen: on_event("scan_page", page=page, seen=seen),
+    )
     report.found = len(reposts)
     on_event("scan_done", count=len(reposts), reposts=reposts)
 
@@ -71,7 +75,10 @@ def cleanup(
             client.sleep(delay + rng.uniform(0.0, delay * 0.5))
 
     if verify:
-        remaining = client.list_reposts(sec_uid)
+        remaining = client.list_reposts(
+            sec_uid,
+            on_page=lambda page, seen: on_event("verify_page", page=page, seen=seen),
+        )
         if limit is None:
             report.remaining = len(remaining)
         else:
