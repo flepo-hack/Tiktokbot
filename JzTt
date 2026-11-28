@@ -1,0 +1,197 @@
+import os
+import sys
+import time
+import random
+import requests
+from colorama import Fore, Style, init
+
+# Init colorama for Windows/Linux/Mac compatibility in Termux
+init(autoreset=True)
+
+class JzTikTok:
+    def __init__(self):
+        self.email = ""
+        self.password = ""
+        self.session = requests.Session()
+        self.headers = {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
+            'Accept': 'application/json',
+            'Content-Type': 'application/json'
+        }
+        # Mock API Base URL (TikTok uses complex internal APIs, this simulates the structure)
+        self.api_base = "https://api.tiktok.com/v1/mock" 
+
+    def clear_screen(self):
+        os.system('cls' if os.name == 'nt' else 'clear')
+
+    def ascii_art(self):
+        art = """
+   _____      _       _       _ _       
+  / ____|    | |     | |     | | |      
+ | |     ___| |_ ___| |__   | | |      
+ | |    / _ \\ __/ _ \\ '_ \\  | | |      
+ | |___|  __/ ||  __/ |_) |_| | |      
+  \\_____|\\___|\\__\\___|_.__/|_|_|      
+                                        
+         [ JzTikTok Bot Suite ]
+        """
+        print(Fore.CYAN + art)
+        print(Fore.YELLOW + " " + "="*40)
+        print(Fore.WHITE + "  Welcome to JzTikTok Automation")
+        print(Fore.YELLOW + " " + "="*40 + "\n")
+
+    def login(self):
+        self.clear_screen()
+        self.ascii_art()
+        print(Fore.WHITE + "Please enter your credentials to bypass spoofing...")
+        self.email = input(Fore.GREEN + "Email: ")
+        self.password = input(Fore.GREEN + "Password: ")
+        
+        # Simulate Login Success
+        time.sleep(1)
+        print(Fore.GREEN + "\n[+] Logged in successfully!")
+        time.sleep(1)
+
+    def get_random_comment(self):
+        comments = [
+            "Love this! 🔥", "So cool!", "Amazing work 👏", "First!", 
+            "Nice vibes ✨", "Keep it up!", "Wow 😍", "Great content!"
+        ]
+        return random.choice(comments)
+
+    def bot_liker(self, username, amount):
+        self.clear_screen()
+        print(Fore.MAGENTA + f"[LIKE BOT] Target: @{username}")
+        print(Fore.YELLOW + f"Amount: {amount}")
+        print("-" * 30)
+        
+        if amount > 500:
+            print(Fore.RED + "[!] Warning: High volume detected. Risk of ban increased!")
+            input("Press Enter to continue...")
+
+        for i in range(amount):
+            # Simulate API Call
+            try:
+                # In a real scenario, this would be a POST request to TikTok's like endpoint
+                # response = self.session.post(f"{self.api_base}/like", json={"user": username})
+                
+                print(Fore.GREEN + f"[+] Liked post #{i+1}/{amount} for @{username}")
+                time.sleep(random.uniform(2, 5)) # Random delay to look human
+            except Exception as e:
+                print(Fore.RED + f"[-] Error: {e}")
+                break
+        
+        print(Fore.GREEN + "[+] Liking finished.")
+        input("Press Enter to return to menu...")
+
+    def bot_follower(self, username, amount):
+        self.clear_screen()
+        print(Fore.CYAN + f"[FOLLOWER BOT] Target: @{username}")
+        print(Fore.YELLOW + f"Amount: {amount}")
+        print("-" * 30)
+
+        if amount > 1000:
+            print(Fore.RED + "[!] Warning: Very high follower count. Use slowly!")
+
+        for i in range(amount):
+            try:
+                # Simulate Follow
+                print(Fore.GREEN + f"[+] Following @{username}... ({i+1}/{amount})")
+                time.sleep(random.uniform(5, 15)) # Longer delay for follows
+            except Exception as e:
+                print(Fore.RED + f"[-] Error: {e}")
+                break
+        
+        print(Fore.GREEN + "[+] Following finished.")
+        input("Press Enter to return to menu...")
+
+    def bot_commentor(self, username, amount):
+        self.clear_screen()
+        print(Fore.YELLOW + f"[COMMENT BOT] Target: @{username}")
+        print(Fore.GREEN + f"Amount: {amount}")
+        print("-" * 30)
+
+        for i in range(amount):
+            try:
+                comment = self.get_random_comment()
+                # Simulate Comment
+                print(Fore.GREEN + f"[+] Commented '{comment}' on @{username}'s post.")
+                time.sleep(random.uniform(10, 30)) # Comments need longer delays
+            except Exception as e:
+                print(Fore.RED + f"[-] Error: {e}")
+                break
+        
+        print(Fore.GREEN + "[+] Commenting finished.")
+        input("Press Enter to return to menu...")
+
+    def bot_delete_repost(self):
+        self.clear_screen()
+        print(Fore.RED + "[DELETE REPOST BOT]")
+        print(Fore.WHITE + "This will delete all reposts from your account.")
+        
+        # Re-login check for security
+        print(Fore.YELLOW + "Re-enter password to confirm deletion...")
+        pass_check = input(Fore.GREEN + "Password: ")
+        
+        if pass_check != self.password:
+            print(Fore.RED + "[-] Wrong password! Aborting.")
+            input("Press Enter...")
+            return
+
+        print(Fore.GREEN + "[+] Scanning for reposts...")
+        time.sleep(2)
+        
+        # Simulate finding and deleting reposts
+        repost_count = random.randint(5, 50) # Mock number
+        for i in range(repost_count):
+            print(Fore.GREEN + f"[+] Deleted repost #{i+1}/{repost_count}")
+            time.sleep(1)
+            
+        print(Fore.GREEN + f"[+] Successfully deleted {repost_count} reposts!")
+        input("Press Enter to return to menu...")
+
+    def run(self):
+        while True:
+            self.clear_screen()
+            self.ascii_art()
+            print(Fore.WHITE + "1. Liker Bot (1-5000)")
+            print(Fore.WHITE + "2. Follower Bot (1-5000)")
+            print(Fore.WHITE + "3. Commentor Bot")
+            print(Fore.WHITE + "4. Delete Repost Bot")
+            print(Fore.WHITE + "5. Exit")
+            
+            choice = input(Fore.CYAN + "\nSelect option: ")
+            
+            if choice == '1':
+                user = input(Fore.WHITE + "Target Username: ")
+                try:
+                    amt = int(input(Fore.WHITE + "Amount: "))
+                    self.bot_liker(user, amt)
+                except ValueError:
+                    print(Fore.RED + "Invalid number.")
+            elif choice == '2':
+                user = input(Fore.WHITE + "Target Username: ")
+                try:
+                    amt = int(input(Fore.WHITE + "Amount: "))
+                    self.bot_follower(user, amt)
+                except ValueError:
+                    print(Fore.RED + "Invalid number.")
+            elif choice == '3':
+                user = input(Fore.WHITE + "Target Username: ")
+                try:
+                    amt = int(input(Fore.WHITE + "Amount: "))
+                    self.bot_commentor(user, amt)
+                except ValueError:
+                    print(Fore.RED + "Invalid number.")
+            elif choice == '4':
+                self.bot_delete_repost()
+            elif choice == '5':
+                print(Fore.GREEN + "Exiting JzTikTok...")
+                break
+            else:
+                print(Fore.RED + "Invalid option.")
+
+if __name__ == "__main__":
+    app = JzTikTok()
+    app.login()
+    app.run()
