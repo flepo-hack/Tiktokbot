@@ -29,13 +29,22 @@ from urllib.parse import urlsplit
 import requests
 
 from .errors import ApiError, DeleteFailed, NotLoggedIn, ProfileNotFound
-from .models import Account, Repost
+from .models import Account, Profile, Repost
 
 BASE_URL = "https://www.tiktok.com"
 
 REPOST_LIST_PATH = "/api/repost/item_list/"
 SELF_DETAIL_PATH = "/api/user/detail/self/"
 UPVOTE_DELETE_PATH = "/tiktok/v1/upvote/delete"
+DIGG_PATH = "/api/commit/item/digg/"
+FOLLOW_PATH = "/api/commit/follow/user/"
+COMMENT_PATH = "/api/comment/publish/"
+
+# TikTok's web client sends the value of this cookie in this header for every
+# write action except the repost toggle. Without it the endpoint answers an
+# empty 200 body.
+CSRF_COOKIE = "tt_csrf_token"
+CSRF_HEADER = "tt-csrf-token"
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -82,6 +91,21 @@ _LIST_PARAMS = {
 
 _SEC_UID_RE = re.compile(r'secUid\\?"\s*:\s*\\?"(MS4wLjAB[^"\\]+)')
 _UNIQUE_ID_RE = re.compile(r'uniqueId\\?"\s*:\s*\\?"([^"\\]+)')
+_USER_ID_RE = re.compile(r'"user":\{"id":"(\d{5,25})"')
+_NICKNAME_RE = re.compile(r'nickname\\?"\s*:\s*\\?"([^"\\]{1,80})')
+_VIDEO_URL_RE = re.compile(r"/video/(\d{6,25})")
+_VIDEO_ID_RE = re.compile(r"^\d{6,25}$")
+
+
+def extract_video_id(text: str) -> str:
+    """Accept a full TikTok video URL, a share link with the id in it, or a bare id."""
+    text = text.strip()
+    match = _VIDEO_URL_RE.search(text)
+    if match:
+        return match.group(1)
+    if _VIDEO_ID_RE.match(text):
+        return text
+    raise ValueError(f"cannot find a TikTok video id in {text!r}")
 
 
 def _status(data: dict) -> int:
@@ -128,6 +152,7 @@ class TikTokClient:
     clock: Callable[[], float] = time.monotonic
     rng: random.Random = field(default_factory=random.Random)
     session: requests.Session | None = None
+    csrf_token: str | None = None
 
     _last_request: float = field(default=0.0, init=False, repr=False)
 
@@ -167,7 +192,13 @@ class TikTokClient:
             delay = min(30.0, 1.0 * (2**attempt)) + self.rng.uniform(0.0, 0.75)
         self.sleep(delay)
 
-    def _request(self, method: str, path: str, params: dict | None = None) -> requests.Response:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: dict | None = None,
+        headers: dict | None = None,
+    ) -> requests.Response:
         url = self.base_url + path
         for attempt in range(self.retries + 1):
             self._throttle()
@@ -176,6 +207,7 @@ class TikTokClient:
                     method,
                     url,
                     params=params,
+                    headers=headers,
                     timeout=self.timeout,
                     allow_redirects=False,
                 )
@@ -256,11 +288,16 @@ class TikTokClient:
 
     def resolve_profile(self, handle: str) -> tuple[str, str]:
         """Map ``@handle`` (or a raw secUid) to ``(unique_id, sec_uid)``."""
+        profile = self.fetch_profile(handle)
+        return profile.unique_id, profile.sec_uid
+
+    def fetch_profile(self, handle: str) -> Profile:
+        """Resolve ``@handle`` from the public profile page."""
         handle = handle.strip().lstrip("@")
         if not handle:
             raise ProfileNotFound("empty profile name")
         if handle.startswith("MS4wLjAB"):
-            return handle, handle
+            return Profile(unique_id=handle, sec_uid=handle)
         response = self._request("GET", f"/@{handle}")
         if response.status_code == 404:
             raise ProfileNotFound(f"TikTok has no profile @{handle}")
@@ -277,7 +314,14 @@ class TikTokClient:
                 "served a bot-check page instead"
             )
         unique_id = _UNIQUE_ID_RE.search(html)
-        return (unique_id.group(1) if unique_id else handle), sec_uid.group(1)
+        user_id = _USER_ID_RE.search(html)
+        nickname = _NICKNAME_RE.search(html)
+        return Profile(
+            unique_id=unique_id.group(1) if unique_id else handle,
+            sec_uid=sec_uid.group(1),
+            user_id=user_id.group(1) if user_id else "",
+            nickname=nickname.group(1) if nickname else "",
+        )
 
     # ---------------------------------------------------------------- reposts
 
@@ -368,6 +412,85 @@ class TikTokClient:
         raise DeleteFailed(
             f"TikTok refused to remove {item_id}: {status} {_message(data)}".strip(),
             status=status,
+        )
+
+    # ------------------------------------------------------- single actions
+
+    @property
+    def csrf(self) -> str | None:
+        """Value TikTok expects in the ``tt-csrf-token`` header."""
+        return self.csrf_token or self.cookies.get(CSRF_COOKIE) or None
+
+    def _action(self, path: str, params: dict, what: str) -> dict:
+        headers = {}
+        token = self.csrf
+        if token:
+            headers[CSRF_HEADER] = token
+        response = self._request("POST", path, params, headers)
+        if response.status_code != 200:
+            raise ApiError(
+                f"{what} returned HTTP {response.status_code}",
+                status=response.status_code,
+                body=response.text[:400],
+            )
+        raw = response.content.strip()
+        if not raw:
+            raise ApiError(
+                f"{what}: TikTok answered with an empty body. That is how it refuses a "
+                "write that lacks the browser's CSRF token. Export the tt_csrf_token "
+                "cookie as well (same cookie jar), or pass --csrf-token.",
+                status=response.status_code,
+            )
+        try:
+            data = response.json()
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise ApiError(f"{what} returned non-JSON: {response.text[:200]}") from exc
+        if not isinstance(data, dict):
+            raise ApiError(f"{what} returned an unexpected JSON shape")
+        status = _status(data)
+        if status in (STATUS_LOGIN_EXPIRED, STATUS_NOT_LOGGED_IN):
+            raise NotLoggedIn(
+                f"the session is not logged in ({status} {_message(data)}); "
+                "log in again and re-export the cookies"
+            )
+        if status != STATUS_OK:
+            raise ApiError(f"{what} failed: {status} {_message(data)}".strip(), status=status)
+        return data
+
+    def like_video(self, item_id: str, *, liked: bool = True) -> dict:
+        """Like (or unlike) one video once. A like is idempotent per account."""
+        return self._action(
+            DIGG_PATH,
+            {"aid": "1988", "item_id": str(item_id), "type": "1" if liked else "0"},
+            "like",
+        )
+
+    def follow_user(self, user_id: str, *, follow: bool = True) -> dict:
+        """Follow (or unfollow) one account once."""
+        return self._action(
+            FOLLOW_PATH,
+            {
+                "aid": "1988",
+                "user_id": str(user_id),
+                "type": "1" if follow else "0",
+                "channel_id": "3",
+                "fromWeb": "1",
+            },
+            "follow",
+        )
+
+    def comment_video(self, item_id: str, text: str, *, reply_to: str = "0") -> dict:
+        """Post one comment on one video."""
+        return self._action(
+            COMMENT_PATH,
+            {
+                "aid": "1988",
+                "aweme_id": str(item_id),
+                "text": text,
+                "text_extra": "[]",
+                "comment_id": str(reply_to),
+            },
+            "comment",
         )
 
 

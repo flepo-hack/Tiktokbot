@@ -137,8 +137,30 @@ def run_selftest(live_handle: str | None = None) -> bool:
         c.check("other items still removed", report.deleted == 2, str(report.deleted))
         c.check("failure names the item id", report.failures[0][0] == "7000000000000000001")
 
+    print("[10] single actions: like, follow, comment")
+    with FakeTikTok(total=3) as server:
+        client = _client(server)
+        profile = client.fetch_profile("testuser")
+        c.check("profile carries the numeric user id", profile.user_id == "42424242", profile.user_id)
+        client.like_video("7300000000000000000")
+        client.follow_user(profile.user_id)
+        client.comment_video("7300000000000000000", "selftest")
+        c.check("like reached the server", server.state.liked == ["7300000000000000000"])
+        c.check("follow reached the server", server.state.followed == ["42424242"])
+        c.check(
+            "comment reached the server",
+            server.state.comments == [{"aweme_id": "7300000000000000000", "text": "selftest"}],
+        )
+        no_csrf = TikTokClient(
+            cookies={"sessionid": server.session}, base_url=server.url, **_FAST
+        )
+        c.check(
+            "missing CSRF token is reported instead of faked",
+            _raises(lambda: no_csrf.like_video("7300000000000000000"), ApiError),
+        )
+
     if live_handle:
-        print(f"[10] live read-only check against tiktok.com/@{live_handle}")
+        print(f"[11] live read-only check against tiktok.com/@{live_handle}")
         client = TikTokClient(cookies={}, min_interval=1.0)
         unique_id, sec_uid = client.resolve_profile(live_handle)
         reposts = client.list_reposts(sec_uid, limit=5)

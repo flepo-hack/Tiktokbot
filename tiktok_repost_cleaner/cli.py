@@ -7,7 +7,7 @@ import json
 import sys
 
 from . import __version__
-from .api import BASE_URL, DEFAULT_USER_AGENT, TikTokClient
+from .api import BASE_URL, DEFAULT_USER_AGENT, TikTokClient, extract_video_id
 from .cookies import COOKIE_ENV, load_cookies, session_cookie
 from .errors import CleanerError, NotLoggedIn, TikTokError
 from .models import Account
@@ -32,6 +32,11 @@ def _add_connection_options(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--user-agent", default=DEFAULT_USER_AGENT, help=argparse.SUPPRESS)
     parser.add_argument("--base-url", default=BASE_URL, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--csrf-token",
+        default=None,
+        help="value of TikTok's tt_csrf_token cookie, if you have to paste it by hand",
+    )
     parser.add_argument("--timeout", type=float, default=25.0)
     parser.add_argument("--retries", type=int, default=4)
     parser.add_argument("--min-interval", type=float, default=0.7, help="seconds between requests")
@@ -81,6 +86,24 @@ def build_parser() -> argparse.ArgumentParser:
     delete.add_argument("--no-journal", action="store_true", help="do not record anything")
     delete.set_defaults(func=cmd_delete)
 
+    follow = sub.add_parser("follow", parents=[common], help="follow one account once")
+    follow.add_argument("--user", required=True, help="account to follow")
+    follow.set_defaults(func=cmd_follow)
+
+    like = sub.add_parser("like", parents=[common], help="like one video once")
+    like.add_argument("--video", required=True, help="video URL or numeric id")
+    like.set_defaults(func=cmd_like)
+
+    comment = sub.add_parser("comment", parents=[common], help="post one comment")
+    comment.add_argument("--video", required=True, help="video URL or numeric id")
+    comment.add_argument("--text", required=True, help="comment text")
+    comment.set_defaults(func=cmd_comment)
+
+    menu = sub.add_parser(
+        "menu", parents=[common], help="interactive menu (what Run starts)"
+    )
+    menu.set_defaults(func=cmd_menu)
+
     selftest = sub.add_parser(
         "selftest", parents=[common], help="prove the tool works against a local fake TikTok"
     )
@@ -117,6 +140,7 @@ def _client(
         retries=args.retries,
         min_interval=args.min_interval,
         base_url=base_url or args.base_url,
+        csrf_token=args.csrf_token,
     )
 
 
@@ -278,6 +302,60 @@ def cmd_delete(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_follow(args: argparse.Namespace) -> int:
+    client = _client(args)
+    _print_account(client.whoami())
+    profile = client.fetch_profile(args.user)
+    if not profile.user_id:
+        raise CleanerError(f"could not read the numeric user id of @{profile.unique_id}")
+    client.follow_user(profile.user_id)
+    print(f"Followed @{profile.unique_id} (user_id {profile.user_id}).")
+    print("TikTok stores one follow per account; repeating it changes nothing.")
+    return EXIT_OK
+
+
+def cmd_like(args: argparse.Namespace) -> int:
+    client = _client(args)
+    _print_account(client.whoami())
+    try:
+        item_id = extract_video_id(args.video)
+    except ValueError as exc:
+        raise CleanerError(str(exc)) from exc
+    client.like_video(item_id)
+    print(f"Liked video {item_id}. One like per account per video; extra likes do nothing.")
+    return EXIT_OK
+
+
+def cmd_comment(args: argparse.Namespace) -> int:
+    client = _client(args)
+    _print_account(client.whoami())
+    try:
+        item_id = extract_video_id(args.video)
+    except ValueError as exc:
+        raise CleanerError(str(exc)) from exc
+    text = args.text.strip()
+    if not text:
+        raise CleanerError("comment text is empty")
+    client.comment_video(item_id, text)
+    print(f"Commented on {item_id}.")
+    return EXIT_OK
+
+
+def cmd_menu(args: argparse.Namespace) -> int:
+    from .menu import Menu
+
+    client = None
+    if args.cookies or args.cookie:
+        try:
+            client = _client(args)
+            account = client.whoami()
+            print(f"Logged in as @{account.unique_id} ({account.nickname})")
+        except (CleanerError, TikTokError) as exc:
+            print(f"[!] Cookies did not work: {exc}")
+            client = None
+    return Menu(client=client, base_url=args.base_url).run()
+
+
 def cmd_selftest(args: argparse.Namespace) -> int:
     from .selftest import run_selftest
 
@@ -285,6 +363,10 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        argv = ["menu"]
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

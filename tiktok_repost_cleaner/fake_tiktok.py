@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 FAKE_SEC_UID = "MS4wLjABAAAAfakeSecUid0123456789"
 FAKE_SESSION = "fake-session-id"
+FAKE_CSRF = "fake-csrf-token"
 
 REQUIRED_LIST_PARAMS = (
     "aid",
@@ -58,6 +59,9 @@ class _State:
         self.flaky_ids = set(flaky_ids)
         self.flaked: set[str] = set()
         self.deleted: set[str] = set()
+        self.liked: list[str] = []
+        self.followed: list[str] = []
+        self.comments: list[dict] = []
         self.requests: list[dict] = []
         self.lock = threading.Lock()
 
@@ -184,7 +188,7 @@ class _Handler(BaseHTTPRequestHandler):
                         "statusMsg": "",
                         "userInfo": {
                             "user": {
-                                "id": "4242",
+                                "id": "42424242",
                                 "uniqueId": self.state.handle,
                                 "secUid": self.state.sec_uid,
                                 "nickname": "Fake User",
@@ -212,7 +216,7 @@ class _Handler(BaseHTTPRequestHandler):
             html = (
                 "<html><body><script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" "
                 'type="application/json">'
-                '{"userInfo":{"user":{"uniqueId":"%s","secUid":"%s",'
+                '{"userInfo":{"user":{"id":"42424242","uniqueId":"%s","secUid":"%s",'
                 '"nickname":"Fake User"}}}</script></body></html>'
                 % (self.state.handle, self.state.sec_uid)
             )
@@ -228,7 +232,41 @@ class _Handler(BaseHTTPRequestHandler):
         if length:
             self.rfile.read(length)
         with self.state.lock:
-            self.state.requests.append({"method": "POST", "path": path, "query": query})
+            self.state.requests.append(
+                {
+                    "method": "POST",
+                    "path": path,
+                    "query": query,
+                    "csrf": self.headers.get("tt-csrf-token"),
+                }
+            )
+
+        if path in ("/api/commit/item/digg/", "/api/commit/follow/user/", "/api/comment/publish/"):
+            if not self._gate():
+                return
+            # TikTok answers an empty 200 when the CSRF header is missing.
+            if self.headers.get("tt-csrf-token") != FAKE_CSRF:
+                self._send(200, None)
+                return
+            if _cookie_header(self.headers.get("Cookie")).get("sessionid") != self.state.session:
+                self._send(200, {"status_code": 8, "status_msg": "Login expired"})
+                return
+            if path == "/api/commit/item/digg/":
+                with self.state.lock:
+                    self.state.liked.append(query.get("item_id", ""))
+                self._send(200, {"status_code": 0, "is_digg": query.get("type") == "1"})
+                return
+            if path == "/api/commit/follow/user/":
+                with self.state.lock:
+                    self.state.followed.append(query.get("user_id", ""))
+                self._send(200, {"status_code": 0, "follow_status": 1})
+                return
+            with self.state.lock:
+                self.state.comments.append(
+                    {"aweme_id": query.get("aweme_id", ""), "text": query.get("text", "")}
+                )
+            self._send(200, {"status_code": 0, "comment": {"text": query.get("text", "")}})
+            return
 
         if path != "/tiktok/v1/upvote/delete":
             self._send(404, {"error": "unknown path"})
@@ -308,7 +346,11 @@ class FakeTikTok:
         return list(self.state.requests)
 
     def cookies(self) -> dict[str, str]:
-        return {"sessionid": self.session, "ttwid": "1%7Cfake"}
+        return {
+            "sessionid": self.session,
+            "ttwid": "1%7Cfake",
+            "tt_csrf_token": FAKE_CSRF,
+        }
 
     def __enter__(self) -> "FakeTikTok":
         self._thread.start()

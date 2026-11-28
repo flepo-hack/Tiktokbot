@@ -52,3 +52,30 @@ class LiveReadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HANDLE, "set TT_LIVE_HANDLE=<public profile> to run live checks")
+class LiveActionRouteTests(unittest.TestCase):
+    """The write routes exist and refuse an anonymous session with real answers.
+
+    They are not "successful" live tests: without a logged-in session TikTok
+    cannot accept the write, and pretending otherwise is the bug this project
+    exists to fix. What is verified is that the route is real (JSON status, or
+    the documented empty-body CSRF refusal) instead of a 404.
+    """
+
+    def test_comment_route_answers_with_tiktok_status(self):
+        from tiktok_repost_cleaner.errors import NotLoggedIn
+
+        client = TikTokClient(min_interval=1.0)
+        with self.assertRaises(NotLoggedIn):
+            client.comment_video("7300000000000000000", "test")
+
+    def test_like_and_follow_routes_refuse_without_csrf(self):
+        from tiktok_repost_cleaner.errors import ApiError
+
+        client = TikTokClient(min_interval=1.0)
+        with self.assertRaises(ApiError):
+            client.like_video("7300000000000000000")
+        with self.assertRaises(ApiError):
+            client.follow_user("42424242")

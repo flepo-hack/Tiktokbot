@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Termux / Linux helper: install the one dependency and run the tool.
-# Usage: bash Run [arguments...]     e.g.  bash Run selftest
+# Termux / Linux helper: install the one dependency, then start the menu.
+# Usage: bash Run            (menu)     bash Run selftest    (checks)
 set -eu
 
 if command -v pkg >/dev/null 2>&1; then
@@ -11,4 +11,7 @@ fi
 python -m pip install --upgrade pip >/dev/null
 python -m pip install --upgrade requests >/dev/null
 
+if [ "$#" -eq 0 ]; then
+    exec python -m tiktok_repost_cleaner menu
+fi
 exec python -m tiktok_repost_cleaner "$@"

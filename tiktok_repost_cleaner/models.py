@@ -27,6 +27,16 @@ class Account:
 
 
 @dataclass(frozen=True, slots=True)
+class Profile:
+    """A public profile resolved from ``@handle``."""
+
+    unique_id: str
+    sec_uid: str
+    user_id: str = ""
+    nickname: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Repost:
     """One reposted video, as listed on the profile's "Reposts" tab."""
 

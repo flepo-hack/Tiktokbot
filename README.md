@@ -1,9 +1,12 @@
 # TikTok Repost Cleaner
 
 Removes the reposts from **your own** TikTok profile, using the session cookies
-of a browser where you are already logged in.
+of a browser where you are already logged in. The menu can also follow one
+account, like one video and post one comment - exactly one real action each.
 
-Nothing else. No password prompt, no like bot, no follower bot, no comment bot.
+No password prompt. No bulk engagement bots: TikTok stores one like per account
+per video and one follow per account, so "like this video 500 times" is not
+something any script can do. A tool that promises it is lying.
 
 ```
 $ repost-cleaner list --cookies ~/tiktok-cookies.txt
@@ -34,13 +37,12 @@ The previous file (`JzTt`) could not do anything it claimed. Verified on
 | Old claim | Reality |
 | --- | --- |
 | Login with e-mail + password via `api.tiktok.com/v1/auth/login` | Endpoint does not exist: **HTTP 404**. TikTok has no public password login API. |
-| `POST /v1/video/{id}/like`, `/v1/user/follow`, `/v1/video/{id}/comment` | Invented endpoints. There is no public API for them, and buying likes/follows breaks TikTok's rules. |
+| `POST /v1/video/{id}/like`, `/v1/user/follow`, `/v1/video/{id}/comment` | Invented endpoints (HTTP 404). The real routes are `/api/commit/item/digg/`, `/api/commit/follow/user/` and `/api/comment/publish/`, and each performs **one** action per account - an "amount" loop has nothing to do. |
 | `DELETE /v1/repost/{id}` for the "delete repost bot" | Invented endpoint. A repost has no such id and no such route. |
 | "Re-enter your password to confirm" | The tool never sent the password anywhere: it only compared it with the copy it already had in memory. Pure theatre, and a bad habit that trains people to type passwords into unknown scripts. |
 
-All of that is gone. The like/follower/comment bots were deleted because they
-cannot work and because automating fake engagement is abuse. Only the repost
-cleaner remains, and it now uses the real endpoints.
+All of that is gone. What is left uses the real endpoints and reports what
+TikTok actually answered instead of printing invented success lines.
 
 ## How it actually works
 
@@ -58,6 +60,40 @@ from you is the `sessionid` cookie. `status_code: 0` means the repost is gone.
 
 The listing endpoint is public, so `list` works even with no cookies at all.
 `delete` needs a session and refuses to start without one.
+
+## Interactive menu
+
+`bash Run` installs the dependency and starts the menu (this is the "1-5"
+screen):
+
+```
+1. Follow an account      (one follow)
+2. Like a video           (one like)
+3. Comment on a video     (one comment)
+4. Delete my reposts      (all of them)
+5. Close
+```
+
+- **1-3** ask for the target, show it, ask for a `y/N` confirmation and then
+  perform a single real request. They tell you the truth when it fails: an empty
+  answer from TikTok means the request was refused, not that it worked.
+- **4** asks for your cookies (a `cookies.txt` path, or a hidden `Cookie:`
+  header paste - never a password), reads the whole repost list, and only
+  deletes after you type `delete`.
+- **5** closes.
+
+The same actions are available non-interactively:
+
+```bash
+repost-cleaner follow --user nasa --cookies FILE          # one follow
+repost-cleaner like   --video https://... --cookies FILE  # one like
+repost-cleaner comment --video https://... --text "hi" --cookies FILE
+```
+
+These three routes expect TikTok's `tt-csrf-token` header. The tool sends the
+`tt_csrf_token` cookie value automatically; if your export does not include that
+cookie, copy the token from DevTools and pass `--csrf-token`. Without it TikTok
+answers an empty body, and the tool says so instead of pretending.
 
 ## Install
 
@@ -164,8 +200,8 @@ at `--delay` seconds per item on purpose.
 ## Prove it works
 
 ```bash
-python -m unittest discover -s tests -t .     # 56 tests, no network
-python -m tiktok_repost_cleaner selftest      # 27 end-to-end checks
+python -m unittest discover -s tests -t .     # 90 tests, no network
+python -m tiktok_repost_cleaner selftest      # 32 end-to-end checks
 ```
 
 `selftest` starts a local server that speaks the same three endpoints and drives

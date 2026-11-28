@@ -28,7 +28,7 @@ class AccountTests(unittest.TestCase):
         with FakeTikTok() as server:
             account = client_for(server).whoami()
         self.assertEqual(account.unique_id, "testuser")
-        self.assertEqual(account.user_id, "4242")
+        self.assertEqual(account.user_id, "42424242")
         self.assertEqual(account.nickname, "Fake User")
         self.assertEqual(account.sec_uid, FAKE_SEC_UID)
         self.assertEqual(account.follower_count, 12)
