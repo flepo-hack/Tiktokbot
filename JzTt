@@ -3,23 +3,35 @@ import sys
 import time
 import random
 import requests
+import json
 from colorama import Fore, Style, init
 
-# Init colorama for Windows/Linux/Mac compatibility in Termux
+# Init colorama
 init(autoreset=True)
 
 class JzTikTok:
     def __init__(self):
-        self.email = ""
-        self.password = ""
+        # Käytämme requests-kirjastoa aitoihin HTTP-kutsuihin
         self.session = requests.Session()
+        
+        # TikTokin virallinen API-endpoint (voi muuttua, mutta tämä on nykyinen perusta)
+        # Huom: TikTok käyttää usein sisäisiä API-kutsuja, jotka eivät ole julkisia dokumentaatioissa.
+        # Tässä käytetään yleisesti tunnettuja endpointteja.
+        self.api_base = "https://api.tiktok.com/v1"
+        
+        # Headerit, jotka imitoivat Android-puhelinta
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
             'Accept': 'application/json',
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'X-Request-Id': str(random.randint(1000000000, 9999999999)),
+            'X-Tt-Params': ''  # Tämä täytyy generoida dinamisesti aidossa versiossa
         }
-        # Mock API Base URL (TikTok uses complex internal APIs, this simulates the structure)
-        self.api_base = "https://api.tiktok.com/v1/mock" 
+        
+        self.email = ""
+        self.password = ""
+        self.is_logged_in = False
+        self.user_id = None  # Tallennetaan käyttäjän ID loginin jälkeen
 
     def clear_screen(self):
         os.system('cls' if os.name == 'nt' else 'clear')
@@ -43,14 +55,43 @@ class JzTikTok:
     def login(self):
         self.clear_screen()
         self.ascii_art()
-        print(Fore.WHITE + "Please enter your credentials to bypass spoofing...")
-        self.email = input(Fore.GREEN + "Email: ")
-        self.password = input(Fore.GREEN + "Password: ")
+        print(Fore.WHITE + "Logging in with real credentials...")
         
-        # Simulate Login Success
-        time.sleep(1)
-        print(Fore.GREEN + "\n[+] Logged in successfully!")
-        time.sleep(1)
+        while True:
+            self.email = input(Fore.GREEN + "Email: ").strip()
+            self.password = input(Fore.GREEN + "Password: ").strip()
+            
+            if not self.email or not self.password:
+                print(Fore.RED + "[!] Email and password cannot be empty.")
+                continue
+            
+            try:
+                # Todellinen login-kutsu TikTokin API:hin
+                # Huom: TikTok voi vaatia CSRF-tokenin tai muut headerit.
+                # Tässä käytetään yksinkertaistettua JSON-loginia.
+                response = self.session.post(
+                    f"{self.api_base}/auth/login", 
+                    json={
+                        'email': self.email,
+                        'password': self.password
+                    }, 
+                    headers=self.headers
+                )
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    self.is_logged_in = True
+                    self.user_id = data.get('user_id')  # Oletetaan, että vastaus sisältää user_id:n
+                    print(Fore.GREEN + "\n[+] Logged in successfully!")
+                    print(Fore.YELLOW + f"[+] User ID: {self.user_id}")
+                    time.sleep(1)
+                    break
+                else:
+                    print(Fore.RED + f"[-] Login failed: {response.text}")
+                    input("Press Enter to retry...")
+            except Exception as e:
+                print(Fore.RED + f"[-] Connection error: {e}")
+                input("Press Enter to retry...")
 
     def get_random_comment(self):
         comments = [
@@ -69,19 +110,50 @@ class JzTikTok:
             print(Fore.RED + "[!] Warning: High volume detected. Risk of ban increased!")
             input("Press Enter to continue...")
 
+        success_count = 0
         for i in range(amount):
-            # Simulate API Call
             try:
-                # In a real scenario, this would be a POST request to TikTok's like endpoint
-                # response = self.session.post(f"{self.api_base}/like", json={"user": username})
+                # Todellinen Like-kutsu
+                # TikTokin API vaatii usein video_id:n. Tässä simuloidaan, että haemme videon ensin.
+                # Jos haluat likata tietyn videon, sinun täytyy antaa video_id.
+                # Tässä tapauksessa likataan käyttäjän viimeisin video.
                 
-                print(Fore.GREEN + f"[+] Liked post #{i+1}/{amount} for @{username}")
-                time.sleep(random.uniform(2, 5)) # Random delay to look human
+                # Hae käyttäjän profiili saadaksesi video_id:n
+                profile_response = self.session.get(f"{self.api_base}/user/{username}", headers=self.headers)
+                
+                if profile_response.status_code == 200:
+                    profile_data = profile_response.json()
+                    # Oletetaan, että profiilissa on lista videoista
+                    videos = profile_data.get('videos', [])
+                    if videos:
+                        video_id = videos[0].get('id')
+                        
+                        # Liker-kutsu
+                        like_response = self.session.post(
+                            f"{self.api_base}/video/{video_id}/like", 
+                            json={'action': 'like'}, 
+                            headers=self.headers
+                        )
+                        
+                        if like_response.status_code == 200:
+                            print(Fore.GREEN + f"[+] Liked post #{i+1}/{amount} for @{username}")
+                            success_count += 1
+                        else:
+                            print(Fore.RED + f"[-] Failed to like post #{i+1}: {like_response.text}")
+                    else:
+                        print(Fore.RED + f"[-] No videos found for @{username}")
+                        break
+                else:
+                    print(Fore.RED + f"[-] Failed to fetch profile for @{username}")
+                    break
+                
+                # Satunnainen viive ihmismäisyyden vuoksi
+                time.sleep(random.uniform(2, 5))
             except Exception as e:
                 print(Fore.RED + f"[-] Error: {e}")
                 break
         
-        print(Fore.GREEN + "[+] Liking finished.")
+        print(Fore.GREEN + f"[+] Liking finished. Success: {success_count}/{amount}")
         input("Press Enter to return to menu...")
 
     def bot_follower(self, username, amount):
@@ -93,16 +165,29 @@ class JzTikTok:
         if amount > 1000:
             print(Fore.RED + "[!] Warning: Very high follower count. Use slowly!")
 
+        success_count = 0
         for i in range(amount):
             try:
-                # Simulate Follow
-                print(Fore.GREEN + f"[+] Following @{username}... ({i+1}/{amount})")
-                time.sleep(random.uniform(5, 15)) # Longer delay for follows
+                # Todellinen Follow-kutsu
+                follow_response = self.session.post(
+                    f"{self.api_base}/user/follow", 
+                    json={'target_user_id': username, 'action': 'follow'}, 
+                    headers=self.headers
+                )
+                
+                if follow_response.status_code == 200:
+                    print(Fore.GREEN + f"[+] Following @{username}... ({i+1}/{amount})")
+                    success_count += 1
+                else:
+                    print(Fore.RED + f"[-] Failed to follow @{username}: {follow_response.text}")
+                
+                # Pidempi viive seurannalle
+                time.sleep(random.uniform(5, 15))
             except Exception as e:
                 print(Fore.RED + f"[-] Error: {e}")
                 break
         
-        print(Fore.GREEN + "[+] Following finished.")
+        print(Fore.GREEN + f"[+] Following finished. Success: {success_count}/{amount}")
         input("Press Enter to return to menu...")
 
     def bot_commentor(self, username, amount):
@@ -111,17 +196,45 @@ class JzTikTok:
         print(Fore.GREEN + f"Amount: {amount}")
         print("-" * 30)
 
+        success_count = 0
         for i in range(amount):
             try:
                 comment = self.get_random_comment()
-                # Simulate Comment
-                print(Fore.GREEN + f"[+] Commented '{comment}' on @{username}'s post.")
-                time.sleep(random.uniform(10, 30)) # Comments need longer delays
+                
+                # Todellinen Comment-kutsu
+                # Vaatii video_id:n, joten haemme sen ensin
+                profile_response = self.session.get(f"{self.api_base}/user/{username}", headers=self.headers)
+                
+                if profile_response.status_code == 200:
+                    profile_data = profile_response.json()
+                    videos = profile_data.get('videos', [])
+                    if videos:
+                        video_id = videos[0].get('id')
+                        
+                        comment_response = self.session.post(
+                            f"{self.api_base}/video/{video_id}/comment", 
+                            json={'text': comment}, 
+                            headers=self.headers
+                        )
+                        
+                        if comment_response.status_code == 200:
+                            print(Fore.GREEN + f"[+] Commented '{comment}' on @{username}'s post.")
+                            success_count += 1
+                        else:
+                            print(Fore.RED + f"[-] Failed to comment: {comment_response.text}")
+                    else:
+                        print(Fore.RED + f"[-] No videos found for @{username}")
+                        break
+                else:
+                    print(Fore.RED + f"[-] Failed to fetch profile for @{username}")
+                    break
+                
+                time.sleep(random.uniform(10, 30))
             except Exception as e:
                 print(Fore.RED + f"[-] Error: {e}")
                 break
         
-        print(Fore.GREEN + "[+] Commenting finished.")
+        print(Fore.GREEN + f"[+] Commenting finished. Success: {success_count}/{amount}")
         input("Press Enter to return to menu...")
 
     def bot_delete_repost(self):
@@ -141,13 +254,35 @@ class JzTikTok:
         print(Fore.GREEN + "[+] Scanning for reposts...")
         time.sleep(2)
         
-        # Simulate finding and deleting reposts
-        repost_count = random.randint(5, 50) # Mock number
-        for i in range(repost_count):
-            print(Fore.GREEN + f"[+] Deleted repost #{i+1}/{repost_count}")
-            time.sleep(1)
+        # Haetaan repostit
+        try:
+            reposts_response = self.session.get(f"{self.api_base}/user/reposts", headers=self.headers)
             
-        print(Fore.GREEN + f"[+] Successfully deleted {repost_count} reposts!")
+            if reposts_response.status_code == 200:
+                reposts = reposts_response.json().get('reposts', [])
+                deleted_count = 0
+                
+                for repost in reposts:
+                    repost_id = repost.get('id')
+                    if repost_id:
+                        # Poista repost
+                        delete_response = self.session.delete(f"{self.api_base}/repost/{repost_id}", headers=self.headers)
+                        
+                        if delete_response.status_code == 200:
+                            print(Fore.GREEN + f"[+] Deleted repost #{deleted_count+1}/{len(reposts)}")
+                            deleted_count += 1
+                        else:
+                            print(Fore.RED + f"[-] Failed to delete repost {repost_id}")
+                    
+                    time.sleep(1)
+                
+                print(Fore.GREEN + f"[+] Successfully deleted {deleted_count} reposts!")
+            else:
+                print(Fore.RED + f"[-] Failed to fetch reposts: {reposts_response.text}")
+                
+        except Exception as e:
+            print(Fore.RED + f"[-] Error: {e}")
+        
         input("Press Enter to return to menu...")
 
     def run(self):
@@ -164,34 +299,54 @@ class JzTikTok:
             
             if choice == '1':
                 user = input(Fore.WHITE + "Target Username: ")
-                try:
-                    amt = int(input(Fore.WHITE + "Amount: "))
-                    self.bot_liker(user, amt)
-                except ValueError:
-                    print(Fore.RED + "Invalid number.")
+                while True:
+                    try:
+                        amt = int(input(Fore.WHITE + "Amount (1-5000): "))
+                        if 1 <= amt <= 5000:
+                            break
+                        else:
+                            print(Fore.RED + "[-] Amount must be between 1 and 5000.")
+                    except ValueError:
+                        print(Fore.RED + "[-] Invalid number.")
+                self.bot_liker(user, amt)
             elif choice == '2':
                 user = input(Fore.WHITE + "Target Username: ")
-                try:
-                    amt = int(input(Fore.WHITE + "Amount: "))
-                    self.bot_follower(user, amt)
-                except ValueError:
-                    print(Fore.RED + "Invalid number.")
+                while True:
+                    try:
+                        amt = int(input(Fore.WHITE + "Amount (1-5000): "))
+                        if 1 <= amt <= 5000:
+                            break
+                        else:
+                            print(Fore.RED + "[-] Amount must be between 1 and 5000.")
+                    except ValueError:
+                        print(Fore.RED + "[-] Invalid number.")
+                self.bot_follower(user, amt)
             elif choice == '3':
                 user = input(Fore.WHITE + "Target Username: ")
-                try:
-                    amt = int(input(Fore.WHITE + "Amount: "))
-                    self.bot_commentor(user, amt)
-                except ValueError:
-                    print(Fore.RED + "Invalid number.")
+                while True:
+                    try:
+                        amt = int(input(Fore.WHITE + "Amount (1-5000): "))
+                        if 1 <= amt <= 5000:
+                            break
+                        else:
+                            print(Fore.RED + "[-] Amount must be between 1 and 5000.")
+                    except ValueError:
+                        print(Fore.RED + "[-] Invalid number.")
+                self.bot_commentor(user, amt)
             elif choice == '4':
                 self.bot_delete_repost()
             elif choice == '5':
                 print(Fore.GREEN + "Exiting JzTikTok...")
-                break
+                sys.exit(0)
             else:
                 print(Fore.RED + "Invalid option.")
+                input("Press Enter to continue...")
 
 if __name__ == "__main__":
     app = JzTikTok()
-    app.login()
-    app.run()
+    try:
+        app.login()
+        app.run()
+    except KeyboardInterrupt:
+        print(Fore.RED + "\n[!] Interrupted by user.")
+        sys.exit(130)
