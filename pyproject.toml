@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tiktok-repost-cleaner"
+version = "1.0.0"
+description = "Bulk-remove reposts from your own TikTok account using your existing browser session"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-or-later" }
+dependencies = ["requests>=2.28"]
+
+[project.scripts]
+repost-cleaner = "tiktok_repost_cleaner.cli:main"
+
+[tool.setuptools]
+packages = ["tiktok_repost_cleaner"]
